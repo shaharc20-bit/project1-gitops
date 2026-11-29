@@ -39,6 +39,7 @@ spec:
       labels:
         app: flask-app
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: flask-app
           image: "shaharc20/flask-aws-monitor:58dd330"
@@ -50,7 +51,9 @@ spec:
           resources:
             limits:
               cpu: 100m
+              ephemeral-storage: 256Mi
               memory: 128Mi
             requests:
               cpu: 50m
+              ephemeral-storage: 100Mi
               memory: 64Mi
