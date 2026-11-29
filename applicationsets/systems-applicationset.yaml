@@ -1,12 +1,3 @@
-# ONE ApplicationSet for every system / environment (Git FILES generator).
-#
-# Layout of the repo:   systems/<department>/<env>/config.json            <- read by this generator
-#                       systems/<department>/<env>/<app>.yaml             <- the rendered manifest (helm template)
-# Every config.json found becomes one Argo CD Application:
-#   name       <department>-<env>-<app>          e.g. devops-dev-flask-aws-monitor
-#   namespace  <department>-<env>                e.g. devops-dev   (created automatically)
-#   source     the folder of the config.json, only the *.yaml files (the manifest)
-# A new environment or application = a new folder with a config.json and its manifest. No change here.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:

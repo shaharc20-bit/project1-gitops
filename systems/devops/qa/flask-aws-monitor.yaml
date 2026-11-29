@@ -1,5 +1,4 @@
 ---
-# Source: flask-app/templates/configmap.yaml
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -7,13 +6,10 @@ metadata:
   labels:
     app: flask-app
 data:
-  # The app reads PORT (app/app.py). It is the same value as the Service port and the containerPort,
-  # so changing service.port in values.yaml changes the port of the app too.
   PORT: "5001"
   AWS_REGION: "eu-north-1"
 
 ---
-# Source: flask-app/templates/service.yaml
 apiVersion: v1
 kind: Service
 metadata:
@@ -27,7 +23,6 @@ spec:
       targetPort: 5001
       nodePort: 30502
 ---
-# Source: flask-app/templates/deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
