@@ -1,0 +1,51 @@
+# ONE ApplicationSet for every system / environment (Git FILES generator).
+#
+# Layout of the repo:   systems/<department>/<env>/config.json            <- read by this generator
+#                       systems/<department>/<env>/<app>.yaml             <- the rendered manifest (helm template)
+# Every config.json found becomes one Argo CD Application:
+#   name       <department>-<env>-<app>          e.g. devops-dev-flask-aws-monitor
+#   namespace  <department>-<env>                e.g. devops-dev   (created automatically)
+#   source     the folder of the config.json, only the *.yaml files (the manifest)
+# A new environment or application = a new folder with a config.json and its manifest. No change here.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: systems-manifests
+  namespace: argocd
+spec:
+  generators:
+    - git:
+        repoURL: https://github.com/shaharc20-bit/project1-gitops.git
+        revision: main
+        files:
+          - path: 'systems/*/*/config.json'
+  template:
+    metadata:
+      name: '{{department}}-{{env}}-{{app}}'
+      labels:
+        department: '{{department}}'
+        env: '{{env}}'
+        app: '{{app}}'
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/shaharc20-bit/project1-gitops.git
+        targetRevision: main
+        path: '{{path.path}}'
+        directory:
+          include: '*.yaml'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{department}}-{{env}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m
