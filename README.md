@@ -3,22 +3,22 @@
 GitOps repository. The code is in `project1finel`; Jenkins builds the image and writes here; Argo CD watches this repo and syncs the cluster.
 
 ```
-flask-app/flask-app.yaml                       all-in-one yaml made by Jenkins (helm template) -> Argo CD Application "flask-app"
-flask-aws-monitor/{dev,qa,prd}/values.yaml     per-environment values for charts/flask-app
-stress-app/{dev,qa,prd}/values.yaml            per-environment values for charts/stress-app
-charts/flask-app/                              copy of helm/flask-app from the code repo (Jenkins refreshes it)
-charts/stress-app/                             Helm chart of the stress (load) app
-bonus-apps/{nginx,redis}/                      plain manifests (bonus apps)
-applicationsets/                               ApplicationSets (Git generator): flask, stress, bonus
+systems/<department>/<env>/flask-aws-monitor.yaml   rendered manifest (helm template) - what Argo CD deploys
+systems/<department>/<env>/config.json              {department, env, app} - read by the ApplicationSet
+stress-app/{dev,qa,prd}/values.yaml                 per-environment values for charts/stress-app
+charts/stress-app/                                  Helm chart of the stress (load) app
+bonus-apps/{nginx,redis}/                           plain manifests (bonus apps)
+applicationsets/                                    ApplicationSets: systems (flask), stress, bonus
 ```
 
+Today: department `devops`, environments `dev`, `qa`, `prd`, app `flask-aws-monitor`.
+
 ## What was implemented
-- **All-in-one yaml**: Jenkins runs `helm template` and commits `flask-app/flask-app.yaml`; the Argo CD Application `flask-app` (created by Terraform) syncs it into the `default` namespace.
-- **ApplicationSets** (`applicationsets/`): the Git generator creates **one Argo CD Application per environment folder**:
-  - `flask-aws-monitor-dev|qa|prd` - chart `charts/flask-app` + `flask-aws-monitor/<env>/values.yaml`, namespace `flask-<env>`
-  - `stress-app-dev|qa|prd` - chart `charts/stress-app` + `stress-app/<env>/values.yaml`, namespace `stress-<env>`
-  - `nginx`, `redis` (bonus apps) - one Application per folder in `bonus-apps/`
-  Terraform creates the Argo CD Application `applicationsets` that reads this folder.
+- **Rendered manifests per environment**: the code repo renders its Helm chart with `helm template -f values-<env>.yaml --set image.tag=<tag>` and the result is stored in `systems/<department>/<env>/<app>.yaml`. Jenkins writes `dev` on every build; `qa` and `prd` are promoted by a pull request. The chart itself is no longer copied here.
+- **One ApplicationSet** (`applicationsets/systems-applicationset.yaml`, name `systems-manifests`) with the **Git files generator**: every `systems/*/*/config.json` becomes one Argo CD Application:
+  - name `<department>-<env>-<app>` (e.g. `devops-dev-flask-aws-monitor`), namespace `<department>-<env>` (e.g. `devops-dev`), source = that folder, only `*.yaml`.
+  - Other ApplicationSets: `stress-app-dev|qa|prd` (chart `charts/stress-app` + `stress-app/<env>/values.yaml`), `nginx`, `redis` (bonus apps).
+  Terraform creates the Argo CD Application `applicationsets` that reads the folder `applicationsets/`.
 - Automated sync with `prune` and `selfHeal`: a change in Git is applied without a click.
 
 ## Environment differences (flask-aws-monitor)
@@ -32,15 +32,21 @@ applicationsets/                               ApplicationSets (Git generator): 
 `stress-app`: the load grows from dev to prd; prd also stresses memory and has an HPA (see the values files).
 
 ## Missing / blockers
-- The first image tag in the values files (`f6ba65b`) is an old image. After the first Jenkins build, `dev` gets the new tag by itself; `qa` and `prd` are promoted by a pull request.
+- The `prd` manifest still uses an old image tag (`f6ba65b`); `dev` gets the new tag by itself after the first Jenkins build, `qa` and `prd` are promoted by a pull request.
+- The manifests were rendered with `helm template` (Helm 4.3.2 here, the Jenkins job uses Helm 3); Jenkins overwrites the `dev` file on its first build, so differences in formatting are harmless.
+- The old ApplicationSet `flask-aws-monitor` (Git directories + chart copy) was replaced by `systems-manifests`; after the change Argo CD prunes the old Applications `flask-aws-monitor-*` (namespaces `flask-dev|qa|prd`) and creates the new ones.
 - Jenkins (a bot) commits `Deploy ...` directly to `main` here. That is the GitOps hand-over; people use feature branch -> dev -> pull request.
 
 ## Deploy / update
-1. `terraform apply` (repo `project1-terraform`) installs k3s + Argo CD and creates the Applications.
-2. Merge to `main` in `project1finel` -> Jenkins builds -> this repo changes -> Argo CD syncs. Check: `kubectl get applications -n argocd`.
-3. Change an environment: edit `flask-aws-monitor/<env>/values.yaml` (replicas, limits, service, tag) in a feature branch, merge by pull request, Argo CD applies it.
-4. Promote a version: copy the tag from `dev/values.yaml` to `qa/values.yaml`, then `prd`, in a pull request.
-5. Add an environment or app: add a folder `flask-aws-monitor/<new>/values.yaml` - the ApplicationSet creates the Application by itself.
+1. `terraform apply` (repo `project1-terraform`) installs k3s + Argo CD and creates the Application `applicationsets`.
+2. Merge to `main` in `project1finel` -> Jenkins builds -> `systems/devops/dev/flask-aws-monitor.yaml` changes here -> Argo CD syncs. Check: `kubectl get applications -n argocd`.
+3. Change an environment (replicas, limits, service): change `helm/flask-app/values-<env>.yaml` in the code repo and render the manifest again (command below), or edit the manifest here in a feature branch; merge by pull request.
+4. Promote a version to qa / prd (in the code repo folder, with the tag taken from `dev`):
+   ```bash
+   helm template flask-app helm/flask-app -f helm/flask-app/values-qa.yaml --set image.tag=<tag> > flask-aws-monitor.yaml
+   ```
+   Copy the file to `systems/devops/qa/flask-aws-monitor.yaml` (same for `prd`) in a feature branch and merge by pull request.
+5. New environment or application: add `systems/<department>/<env>/config.json` and the manifest - the ApplicationSet creates the Application by itself.
 6. Rollback: `git revert` the commit.
 
 Open dev: `http://<server-ip>:30501/`, qa: `http://<server-ip>:30502/`.
