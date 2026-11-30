@@ -3,24 +3,28 @@
 GitOps repository. The code is in `project1finel`; Jenkins builds the image and writes here; Argo CD watches this repo and syncs the cluster.
 
 ```
-systems/<department>/<env>/flask-aws-monitor.yaml   rendered manifest (helm template) - what Argo CD deploys
-stress-app/{dev,qa,prd}/values.yaml                 per-environment values for charts/stress-app
-charts/stress-app/                                  Helm chart of the stress (load) app
-bonus-apps/{nginx,redis}/                           plain manifests (bonus apps)
-applicationsets/                                    ApplicationSets: systems (flask), stress, bonus
+systems/<department>/<env>/<app>.yaml    plain Kubernetes manifests (helm template output) - one file per application
+ApplicationSet/systems-manifests.yaml    the one ApplicationSet that deploys every file under systems/
+charts/stress-app/                       Helm chart (+ values-dev/qa/prd.yaml) used only to render systems/devops/<env>/stress-app.yaml
 ```
 
-Today: department `devops`, environments `dev`, `qa`, `prd`, app `flask-aws-monitor`.
+Today: department `devops`, environments `dev`, `qa`, `prd`.
 
-## What was implemented
-- **Rendered manifests per environment**: the code repo renders its Helm chart with `helm template -f values-<env>.yaml --set image.tag=<tag>` and the result is stored in `systems/<department>/<env>/<app>.yaml`. Jenkins writes `dev` on every build; `qa` and `prd` are promoted by a pull request. The chart itself is no longer copied here.
-- **One ApplicationSet** (`applicationsets/systems-applicationset.yaml`, name `systems-manifests`) with the **Git files generator**: it reads the rendered files themselves (`systems/*/*/*.yaml`), and every file becomes one Argo CD Application (one file = one Application):
-  - name `<department>-<env>-<file name>` (e.g. `devops-dev-flask-aws-monitor`), source = the folder of the file with `directory.include` set to that one file, so a new application is a new file and nothing else.
-  - namespace `<department>-<env>` (e.g. `devops-dev`), created automatically. The environment is part of the namespace on purpose: dev, qa and prd would otherwise share one namespace and the same resource names.
-  - `goTemplate: true` with `missingkey=error`; the name and the namespace come from `.path.segments` and `.path.filename`.
-  - Other ApplicationSets: `stress-app-dev|qa|prd` (chart `charts/stress-app` + `stress-app/<env>/values.yaml`), `nginx`, `redis` (bonus apps).
-  Terraform creates the Argo CD Application `applicationsets` that reads the folder `applicationsets/`.
-- Automated sync with `prune` and `selfHeal`: a change in Git is applied without a click.
+| file | what it is |
+|---|---|
+| `systems/devops/<env>/flask-aws-monitor.yaml` | Flask AWS Monitor, rendered from the chart in the code repo |
+| `systems/devops/<env>/stress-app.yaml` | load generator (stress-ng), rendered from `charts/stress-app` |
+| `systems/devops/dev/nginx.yaml`, `redis.yaml` | bonus applications (plain manifests) |
+
+## How it works
+- **Rendered manifests**: the pipeline in the code repo runs `helm template flask-aws-monitor ./chart -f chart/values-<env>.yaml --set image.tag=<tag>` and commits the result to `systems/<department>/<env>/<app>.yaml`. Jenkins writes `dev` on every build; `qa` and `prd` are promoted by a pull request.
+- **One ApplicationSet** (`ApplicationSet/systems-manifests.yaml`, name `systems-manifests`) with the **Git files generator** on `systems/*/dev/*.yaml`: one file = one Argo CD Application.
+  - name `<department>-<env>-<app>` (for example `devops-dev-flask-aws-monitor`, `devops-dev-stress-app`)
+  - only that file is deployed (`directory.include`), into the namespace of the department (`devops`), created automatically
+  - automated sync with `prune` and `selfHeal`, `goTemplate` with `missingkey=error`
+- The lab is one cluster, so only `dev` is deployed. With a cluster per environment change the path to `systems/*/*/*.yaml`; `qa` and `prd` files are already here.
+- The application name comes from `.Release.Name` (first argument of `helm template`), so two applications in one namespace do not collide.
+- Several applications share the namespace `devops`, so the quota of `stress-app` (`ResourceQuota` + `LimitRange`) is sized for all of them.
 
 ## Environment differences (flask-aws-monitor)
 | | dev | qa | prd |
@@ -30,24 +34,28 @@ Today: department `devops`, environments `dev`, `qa`, `prd`, app `flask-aws-moni
 | cpu / memory limit | 100m / 128Mi | 200m / 256Mi | 500m / 512Mi |
 | image tag | set by Jenkins on every build | promoted by hand | promoted by hand |
 
-`stress-app`: the load grows from dev to prd; prd also stresses memory and has an HPA (see the values files).
-
-## Missing / blockers
-- The `prd` manifest still uses an old image tag (`f6ba65b`); `dev` gets the new tag by itself after the first Jenkins build, `qa` and `prd` are promoted by a pull request.
-- The manifests were rendered with `helm template` (Helm 4.3.2 here, the Jenkins job uses Helm 3); Jenkins overwrites the `dev` file on its first build, so differences in formatting are harmless.
-- The old ApplicationSet `flask-aws-monitor` (Git directories + chart copy) was replaced by `systems-manifests`; after the change Argo CD prunes the old Applications `flask-aws-monitor-*` (namespaces `flask-dev|qa|prd`) and creates the new ones.
-- Jenkins (a bot) commits `Deploy ...` directly to `main` here. That is the GitOps hand-over; people use feature branch -> dev -> pull request.
+`stress-app`: the load grows from dev to prd; prd also stresses memory and has an HPA (see `charts/stress-app/values-<env>.yaml`).
 
 ## Deploy / update
-1. `terraform apply` (repo `project1-terraform`) installs k3s + Argo CD and creates the Application `applicationsets`.
-2. Merge to `main` in `project1finel` -> Jenkins builds -> `systems/devops/dev/flask-aws-monitor.yaml` changes here -> Argo CD syncs. Check: `kubectl get applications -n argocd`.
-3. Change an environment (replicas, limits, service): change `flask-app/values-<env>.yaml` in the code repo and render the manifest again (command below), or edit the manifest here in a feature branch; merge by pull request.
-4. Promote a version to qa / prd (in the code repo folder, with the tag taken from `dev`):
+1. `terraform apply` (repo `project1finel-terraform`) installs k3s + Argo CD and creates the Application `applicationsets`, which applies `ApplicationSet/`.
+2. Merge to `main` in `project1finel` -> Jenkins builds -> `systems/devops/dev/flask-aws-monitor.yaml` changes here -> Argo CD syncs. Check: `kubectl get applications -n argocd` and `kubectl -n devops get pods`.
+3. Change the load app: edit `charts/stress-app/values-<env>.yaml` and render it again (feature branch + pull request):
    ```bash
-   helm template flask-app flask-app -f flask-app/values-qa.yaml --set image.tag=<tag> > flask-aws-monitor.yaml
+   helm template stress-app charts/stress-app -f charts/stress-app/values-dev.yaml | sed '/^# Source:/d' > systems/devops/dev/stress-app.yaml
+   ```
+4. Promote a version to qa / prd (in the code repo, with the tag taken from `dev`):
+   ```bash
+   helm template flask-aws-monitor ./chart -f chart/values-qa.yaml --set image.tag=<tag> | sed '/^# Source:/d' > flask-aws-monitor.yaml
    ```
    Copy the file to `systems/devops/qa/flask-aws-monitor.yaml` (same for `prd`) in a feature branch and merge by pull request.
-5. New environment or application: add the file `systems/<department>/<env>/<app>.yaml` - the ApplicationSet creates the Application by itself.
+5. New application or department: add `systems/<department>/<env>/<app>.yaml` - the ApplicationSet creates the Application by itself.
 6. Rollback: `git revert` the commit.
 
-Open dev: `http://<server-ip>:30501/`, qa: `http://<server-ip>:30502/`.
+Open dev: `http://<server-ip>:30501/`.
+
+## Missing / blockers
+- The `prd` manifest still uses an old image tag (`f6ba65b`); `dev` gets the new tag after the first Jenkins build.
+- The manifests were rendered with Helm 4.3.2 here and the Jenkins job uses Helm 3; Jenkins overwrites the `dev` file on its first build, so differences in formatting are harmless.
+- After the change Argo CD prunes the old Applications (`flask-aws-monitor-*`, `stress-app-*`, `nginx`, `redis`) and creates `devops-dev-*`; the old namespaces (`flask-*`, `stress-*`) stay empty and can be deleted with `kubectl delete ns`.
+- The image tag is the short commit SHA (traceable) and not `BUILD_NUMBER` as in the example.
+- Jenkins (a bot) commits `Deploy ...` directly to `main` here. That is the GitOps hand-over; people use feature branch -> dev -> pull request.

@@ -11,7 +11,7 @@ spec:
         repoURL: https://github.com/shaharc20-bit/project1-gitops.git
         revision: main
         files:
-          - path: "systems/*/*/*.yaml"
+          - path: "systems/*/dev/*.yaml"
   template:
     metadata:
       name: '{{index .path.segments 1}}-{{index .path.segments 2}}-{{.path.filename | trimSuffix ".yaml" | lower}}'
@@ -28,7 +28,7 @@ spec:
           include: '{{.path.filename}}'
       destination:
         server: https://kubernetes.default.svc
-        namespace: '{{index .path.segments 1}}-{{index .path.segments 2}}'
+        namespace: '{{index .path.segments 1}}'
       syncPolicy:
         automated:
           prune: true
