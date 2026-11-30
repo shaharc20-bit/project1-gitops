@@ -8,7 +8,6 @@ metadata:
 data:
   PORT: "5001"
   AWS_REGION: "eu-north-1"
-
 ---
 apiVersion: v1
 kind: Service
@@ -42,7 +41,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: flask-aws-monitor
-          image: "shaharc20/flask-aws-monitor:58dd330"
+          image: "shaharc20/flask-aws-monitor:f9731bd"
           ports:
             - containerPort: 5001
           envFrom:
