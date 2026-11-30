@@ -4,7 +4,6 @@ GitOps repository. The code is in `project1finel`; Jenkins builds the image and 
 
 ```
 systems/<department>/<env>/flask-aws-monitor.yaml   rendered manifest (helm template) - what Argo CD deploys
-systems/<department>/<env>/config.json              {department, env, app} - read by the ApplicationSet
 stress-app/{dev,qa,prd}/values.yaml                 per-environment values for charts/stress-app
 charts/stress-app/                                  Helm chart of the stress (load) app
 bonus-apps/{nginx,redis}/                           plain manifests (bonus apps)
@@ -15,8 +14,10 @@ Today: department `devops`, environments `dev`, `qa`, `prd`, app `flask-aws-moni
 
 ## What was implemented
 - **Rendered manifests per environment**: the code repo renders its Helm chart with `helm template -f values-<env>.yaml --set image.tag=<tag>` and the result is stored in `systems/<department>/<env>/<app>.yaml`. Jenkins writes `dev` on every build; `qa` and `prd` are promoted by a pull request. The chart itself is no longer copied here.
-- **One ApplicationSet** (`applicationsets/systems-applicationset.yaml`, name `systems-manifests`) with the **Git files generator**: every `systems/*/*/config.json` becomes one Argo CD Application:
-  - name `<department>-<env>-<app>` (e.g. `devops-dev-flask-aws-monitor`), namespace `<department>-<env>` (e.g. `devops-dev`), source = that folder, only `*.yaml`.
+- **One ApplicationSet** (`applicationsets/systems-applicationset.yaml`, name `systems-manifests`) with the **Git files generator**: it reads the rendered files themselves (`systems/*/*/*.yaml`), and every file becomes one Argo CD Application (one file = one Application):
+  - name `<department>-<env>-<file name>` (e.g. `devops-dev-flask-aws-monitor`), source = the folder of the file with `directory.include` set to that one file, so a new application is a new file and nothing else.
+  - namespace `<department>-<env>` (e.g. `devops-dev`), created automatically. The environment is part of the namespace on purpose: dev, qa and prd would otherwise share one namespace and the same resource names.
+  - `goTemplate: true` with `missingkey=error`; the name and the namespace come from `.path.segments` and `.path.filename`.
   - Other ApplicationSets: `stress-app-dev|qa|prd` (chart `charts/stress-app` + `stress-app/<env>/values.yaml`), `nginx`, `redis` (bonus apps).
   Terraform creates the Argo CD Application `applicationsets` that reads the folder `applicationsets/`.
 - Automated sync with `prune` and `selfHeal`: a change in Git is applied without a click.
@@ -46,7 +47,7 @@ Today: department `devops`, environments `dev`, `qa`, `prd`, app `flask-aws-moni
    helm template flask-app flask-app -f flask-app/values-qa.yaml --set image.tag=<tag> > flask-aws-monitor.yaml
    ```
    Copy the file to `systems/devops/qa/flask-aws-monitor.yaml` (same for `prd`) in a feature branch and merge by pull request.
-5. New environment or application: add `systems/<department>/<env>/config.json` and the manifest - the ApplicationSet creates the Application by itself.
+5. New environment or application: add the file `systems/<department>/<env>/<app>.yaml` - the ApplicationSet creates the Application by itself.
 6. Rollback: `git revert` the commit.
 
 Open dev: `http://<server-ip>:30501/`, qa: `http://<server-ip>:30502/`.
