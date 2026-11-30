@@ -1,6 +1,5 @@
 # charts/
 
-Helm charts used by the ApplicationSets.
+`stress-app/` - a small load generator (stress-ng) with `values-dev.yaml`, `values-qa.yaml`, `values-prd.yaml`. Argo CD does not read this folder: it is the source used to render `systems/devops/<env>/stress-app.yaml` (command in the main README).
 
-- `flask-app/` - the Flask AWS Monitor chart. **Copy of `helm/flask-app` in the code repo `project1finel`**; Jenkins refreshes it on every build, do not edit it here.
-- `stress-app/` - a small load generator (stress-ng) to test resource limits and the HPA per environment.
+The Flask AWS Monitor chart is not here: it lives only in the code repo (`project1finel`, folder `chart/`).
