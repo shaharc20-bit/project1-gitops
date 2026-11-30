@@ -40,10 +40,10 @@ Today: department `devops`, environments `dev`, `qa`, `prd`, app `flask-aws-moni
 ## Deploy / update
 1. `terraform apply` (repo `project1-terraform`) installs k3s + Argo CD and creates the Application `applicationsets`.
 2. Merge to `main` in `project1finel` -> Jenkins builds -> `systems/devops/dev/flask-aws-monitor.yaml` changes here -> Argo CD syncs. Check: `kubectl get applications -n argocd`.
-3. Change an environment (replicas, limits, service): change `helm/flask-app/values-<env>.yaml` in the code repo and render the manifest again (command below), or edit the manifest here in a feature branch; merge by pull request.
+3. Change an environment (replicas, limits, service): change `flask-app/values-<env>.yaml` in the code repo and render the manifest again (command below), or edit the manifest here in a feature branch; merge by pull request.
 4. Promote a version to qa / prd (in the code repo folder, with the tag taken from `dev`):
    ```bash
-   helm template flask-app helm/flask-app -f helm/flask-app/values-qa.yaml --set image.tag=<tag> > flask-aws-monitor.yaml
+   helm template flask-app flask-app -f flask-app/values-qa.yaml --set image.tag=<tag> > flask-aws-monitor.yaml
    ```
    Copy the file to `systems/devops/qa/flask-aws-monitor.yaml` (same for `prd`) in a feature branch and merge by pull request.
 5. New environment or application: add `systems/<department>/<env>/config.json` and the manifest - the ApplicationSet creates the Application by itself.
