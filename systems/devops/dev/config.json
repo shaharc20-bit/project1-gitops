@@ -1,5 +1,0 @@
-{
-  "department": "devops",
-  "env": "dev",
-  "app": "flask-aws-monitor"
-}

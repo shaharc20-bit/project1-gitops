@@ -4,30 +4,31 @@ metadata:
   name: systems-manifests
   namespace: argocd
 spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
   generators:
     - git:
         repoURL: https://github.com/shaharc20-bit/project1-gitops.git
         revision: main
         files:
-          - path: 'systems/*/*/config.json'
+          - path: "systems/*/*/*.yaml"
   template:
     metadata:
-      name: '{{department}}-{{env}}-{{app}}'
+      name: '{{index .path.segments 1}}-{{index .path.segments 2}}-{{.path.filename | trimSuffix ".yaml" | lower}}'
       labels:
-        department: '{{department}}'
-        env: '{{env}}'
-        app: '{{app}}'
+        department: '{{index .path.segments 1}}'
+        env: '{{index .path.segments 2}}'
     spec:
       project: default
       source:
         repoURL: https://github.com/shaharc20-bit/project1-gitops.git
         targetRevision: main
-        path: '{{path.path}}'
+        path: '{{.path.path}}'
         directory:
-          include: '*.yaml'
+          include: '{{.path.filename}}'
       destination:
         server: https://kubernetes.default.svc
-        namespace: '{{department}}-{{env}}'
+        namespace: '{{index .path.segments 1}}-{{index .path.segments 2}}'
       syncPolicy:
         automated:
           prune: true
