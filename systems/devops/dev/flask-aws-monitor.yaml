@@ -41,7 +41,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: flask-aws-monitor
-          image: "shaharc20/flask-aws-monitor:f50e769"
+          image: "shaharc20/flask-aws-monitor:6fe7c1a"
           ports:
             - containerPort: 5001
           envFrom:
